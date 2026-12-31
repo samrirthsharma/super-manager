@@ -2305,6 +2305,12 @@
             billState.total = hasPrice ? billCalcTotal() : '';
             const el = billSheetWrap.querySelector('.bill-total-cell');
             if (el) el.textContent = billState.total;
+
+            // Sankhya ka yog (koi sankhya na ho to khali)
+            const qtys = billState.rows.map(r => billNum(r.qty)).filter(n => !isNaN(n));
+            billState.qtyTotal = qtys.length ? billFormat(qtys.reduce((a, b) => a + b, 0)) : '';
+            const qtyEl = billSheetWrap.querySelector('.bill-qty-total-cell');
+            if (qtyEl) qtyEl.textContent = billState.qtyTotal;
         }
 
         function buildBillSheet(exportMode) {
@@ -2357,8 +2363,9 @@
                         ${rowsHtml}
                         ${addStrip}
                         <div class="bill-line bill-total-row"><div class="bill-grid">
-                            <div class="bill-cell"></div><div class="bill-cell"></div>
                             <div class="bill-cell lbl">योग</div>
+                            <div class="bill-cell c bill-qty-total-cell">${esc(s.qtyTotal)}</div>
+                            <div class="bill-cell"></div>
                             <div class="bill-cell c bill-total-cell">${esc(s.total)}</div>
                         </div>${gutterEmpty}</div>
                     </div>
@@ -2452,7 +2459,7 @@
         });
 
         function openBillScreen() {
-            billState = { date: billToday(), name: '', rows: [billNewRow(), billNewRow(), billNewRow()], total: '' };
+            billState = { date: billToday(), name: '', rows: [billNewRow(), billNewRow(), billNewRow()], total: '', qtyTotal: '' };
             billScreen.classList.add('open');
             document.body.style.overflow = 'hidden';
             renderBillSheet();
