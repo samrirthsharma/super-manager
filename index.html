@@ -20,6 +20,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Devanagari:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
     <script defer src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
     
     <style>
         /* Estimate font: header photo jaisa (Hindi = Noto Sans Devanagari Bold, ank/English = Arial jaisa Arimo Bold) */
@@ -214,6 +215,14 @@
         .action-btn-whatsapp { color: #25d366; background: #e6f9ed; width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; transition: transform 0.2s; flex-shrink: 0; }
         .action-btn-whatsapp:hover { transform: scale(1.15); }
 
+        /* Contacts: Sanstha column + Excel buttons */
+        .contacts-table-header, .contact-row { grid-template-columns: 50px 1.4fr 1.2fr 1.1fr 90px; }
+        .contact-col-sanstha { font-size: 13px; color: #5f6368; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .contact-sub-sanstha { display: none; font-size: 11px; font-weight: 500; color: #5f6368; overflow: hidden; text-overflow: ellipsis; }
+        .contacts-toolbar { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+        .contacts-toolbar .btn { background: #e8f0fe; color: #1a73e8; font-weight: 600; }
+        .contacts-toolbar .material-icons { font-size: 18px; }
+
         /* Me tab - Low Stock option & grouped view */
         .me-section { display: flex; flex-direction: column; gap: 15px; width: 100%; }
         .me-option { display: flex; align-items: center; gap: 14px; background: #ffffff; border: 2px solid #e0e0e0; border-radius: 14px; padding: 14px 16px; cursor: pointer; user-select: none; transition: border-color 0.2s, box-shadow 0.2s, transform 0.15s; }
@@ -372,6 +381,8 @@
             .contacts-table-header { grid-template-columns: 32px 1.3fr 1.1fr 76px; font-size: 11px; padding: 8px 10px; gap: 6px; }
             .contact-row { grid-template-columns: 32px 1.3fr 1.1fr 76px; font-size: 12px; padding: 10px 10px; gap: 6px; }
             .contact-col-name { font-size: 13px; }
+            .contact-col-sanstha, .contacts-table-header .head-sanstha { display: none; }
+            .contact-sub-sanstha { display: block; }
             .contact-col-phone { font-size: 12px; }
             .action-btn-call, .action-btn-whatsapp { width: 32px; height: 32px; }
             .action-btn-call .material-icons, .action-btn-whatsapp .material-icons { font-size: 16px; }
@@ -466,9 +477,15 @@
     </div>
 
     <div class="app-view" id="view-contacts">
+        <div class="contacts-toolbar">
+            <button class="btn" id="contactImportBtn"><span class="material-icons">file_upload</span> Import</button>
+            <button class="btn" id="contactExportBtn"><span class="material-icons">file_download</span> Export</button>
+            <input type="file" id="contactImportFile" accept=".xlsx,.csv" style="display:none;">
+        </div>
         <div class="contacts-table-header">
             <div>S.No.</div>
             <div>Name</div>
+            <div class="head-sanstha">Sanstha</div>
             <div>Phone</div>
             <div style="text-align: right; padding-right:6px;">Actions</div>
         </div>
@@ -763,6 +780,10 @@
                     <label>Valid Phone Destination Number (10 digits) *</label>
                     <input type="tel" id="cPhone" maxlength="10" placeholder="e.g. 9425xxxxxx">
                 </div>
+                <div class="form-group" style="margin-top:10px;">
+                    <label>Sanstha (संस्था)</label>
+                    <input type="text" id="cSanstha" placeholder="e.g. Saraswati School">
+                </div>
             </div>
             <div id="bulkContactFormContainer" style="display:none;">
                 <div class="form-group">
@@ -773,6 +794,29 @@
             <div class="modal-actions">
                 <button class="btn btn-cancel" onclick="closeAllModals()">Cancel</button>
                 <button class="btn btn-save" id="saveContactBtn">Save Info</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal 4: Excel Import Preview -->
+    <div class="modal-overlay" id="modalImport">
+        <div class="modal-content" style="max-width:420px;">
+            <div class="modal-header">
+                <span style="font-weight:600;">Import Preview</span>
+                <span class="material-icons" style="cursor:pointer;" onclick="closeAllModals()">close</span>
+            </div>
+            <div id="importSummary" style="font-size:14px; line-height:1.8; white-space:pre-line;"></div>
+            <div class="form-group" id="importDupWrapper">
+                <label>Jo mobile pehle se hai, uska kya karein?</label>
+                <select id="importDupMode">
+                    <option value="skip">Skip (chhod dein)</option>
+                    <option value="update">Update (Name aur Sanstha)</option>
+                </select>
+            </div>
+            <button class="btn btn-cancel" id="importErrorBtn">Galat rows ki file download karein</button>
+            <div class="modal-actions">
+                <button class="btn btn-cancel" onclick="closeAllModals()">Cancel</button>
+                <button class="btn btn-save" id="importConfirmBtn">Import</button>
             </div>
         </div>
     </div>
@@ -1596,7 +1640,7 @@
 
         function renderContactsView(filter = '') {
             contactsRowsContainer.innerHTML = '';
-            let filtered = contactsDb.filter(c => c.name && c.phone && (c.name.toLowerCase().includes(filter.toLowerCase()) || c.phone.includes(filter)));
+            let filtered = contactsDb.filter(c => c.name && c.phone && (c.name.toLowerCase().includes(filter.toLowerCase()) || c.phone.includes(filter) || String(c.sanstha || '').toLowerCase().includes(filter.toLowerCase())));
             filtered.sort((a,b) => a.name.localeCompare(b.name));
 
             if(filtered.length === 0) {
@@ -1609,7 +1653,8 @@
                 row.className = `contact-row ${selectedIds.includes(contact.id) ? 'selected' : ''}`;
                 row.innerHTML = `
                     <div style="font-weight:700; color:#1a73e8;">${idx + 1}</div>
-                    <div class="contact-col-name" title="${esc(contact.name)}">${esc(contact.name)}</div>
+                    <div class="contact-col-name" title="${esc(contact.name)}">${esc(contact.name)}<div class="contact-sub-sanstha">${esc(contact.sanstha)}</div></div>
+                    <div class="contact-col-sanstha" title="${esc(contact.sanstha)}">${esc(contact.sanstha)}</div>
                     <div class="contact-col-phone" title="${esc(contact.phone)}">${esc(contact.phone)}</div>
                     <div class="contact-actions">
                         <button class="icon-btn action-btn-call" title="Call"><span class="material-icons">phone</span></button>
@@ -2034,6 +2079,7 @@
                 document.getElementById('bulkContactFormContainer').style.display = 'none';
                 document.getElementById('cName').value = '';
                 document.getElementById('cPhone').value = '';
+                document.getElementById('cSanstha').value = '';
             }
             document.getElementById('modalContact').style.display = 'flex';
             setTimeout(() => {
@@ -2050,6 +2096,7 @@
             document.getElementById('bulkContactFormContainer').style.display = 'none';
             document.getElementById('cName').value = contact.name || '';
             document.getElementById('cPhone').value = contact.phone || '';
+            document.getElementById('cSanstha').value = contact.sanstha || '';
             document.getElementById('modalContact').style.display = 'flex';
         }
 
@@ -2167,7 +2214,7 @@
                 const name = document.getElementById('cName').value.trim();
                 const phone = document.getElementById('cPhone').value.trim();
                 if(!phone || phone.length !== 10 || isNaN(phone)) return alert("Provide a valid 10 digit number.");
-                const payload = { name: name || phone, phone };
+                const payload = { name: name || phone, phone, sanstha: document.getElementById('cSanstha').value.trim() };
                 if(editId) { update(ref(db, `contacts/${editId}`), payload); } else { push(ref(db, 'contacts'), payload); }
             }
             closeAllModals(); bulkModeActive = false;
@@ -2242,6 +2289,7 @@
             document.getElementById('modalProduct').style.display = 'none';
             document.getElementById('modalTodo').style.display = 'none';
             document.getElementById('modalContact').style.display = 'none';
+            document.getElementById('modalImport').style.display = 'none';
             bulkModeActive = false; 
             editId = null;
         };
@@ -2599,6 +2647,151 @@
                 holder.remove();
             }
         }
+
+        // =====================================================================
+        //  CONTACTS: EXCEL SAMPLE / IMPORT / EXPORT
+        // =====================================================================
+        const IMPORT_MAX_ROWS = 5000;
+        const CONTACT_HEADINGS = ['Name', 'Mobile', 'Sanstha'];
+        const HEADING_ALIASES = {
+            name: ['name', 'नाम', 'customer name'],
+            phone: ['mobile', 'phone', 'मोबाइल', 'mobile no', 'mobile number'],
+            sanstha: ['sanstha', 'संस्था', 'organization', 'organisation']
+        };
+        let importRows = [];
+        let importErrors = [];
+
+        function excelReady() {
+            if (window.XLSX) return true;
+            alert('Excel library load nahi hui. Internet check karke dobara try karein.');
+            return false;
+        }
+
+        function writeContactSheet(rows, fileName) {
+            const ws = window.XLSX.utils.aoa_to_sheet(rows);
+            ws['!cols'] = [{ wch: 28 }, { wch: 16 }, { wch: 28 }, { wch: 30 }];
+            const wb = window.XLSX.utils.book_new();
+            window.XLSX.utils.book_append_sheet(wb, ws, 'Contacts');
+            window.XLSX.writeFile(wb, fileName);
+        }
+
+        function cleanPhone(value) {
+            let p = String(value)
+                .replace(/[०-९]/g, d => '०१२३४५६७८९'.indexOf(d))
+                .replace(/[\s\-().+]/g, '');
+            if (p.length === 12 && p.startsWith('91')) p = p.slice(2);
+            if (p.length === 11 && p.startsWith('0')) p = p.slice(1);
+            return p;
+        }
+
+        // Search me jo dikh raha hai wahi export hota hai, A to Z
+        document.getElementById('contactExportBtn').addEventListener('click', () => {
+            if (!excelReady()) return;
+            const f = searchInput.value.toLowerCase();
+            const list = contactsDb
+                .filter(c => c.name && c.phone && (c.name.toLowerCase().includes(f) || c.phone.includes(f) || String(c.sanstha || '').toLowerCase().includes(f)))
+                .sort((a, b) => a.name.localeCompare(b.name));
+            if (!list.length) return alert('Export ke liye koi contact nahi hai.');
+            writeContactSheet([CONTACT_HEADINGS, ...list.map(c => [c.name, c.phone, c.sanstha || ''])], `Contacts_${list.length}.xlsx`);
+        });
+
+        const importFileInput = document.getElementById('contactImportFile');
+        document.getElementById('contactImportBtn').addEventListener('click', () => {
+            if (!excelReady()) return;
+            importFileInput.value = '';
+            importFileInput.click();
+        });
+
+        importFileInput.addEventListener('change', async () => {
+            const file = importFileInput.files[0];
+            if (!file) return;
+            let table;
+            try {
+                const wb = /\.csv$/i.test(file.name)
+                    ? window.XLSX.read(await file.text(), { type: 'string', raw: true })
+                    : window.XLSX.read(await file.arrayBuffer(), { type: 'array' });
+                const ws = wb.Sheets[wb.SheetNames[0]];
+                const range = window.XLSX.utils.decode_range(ws['!ref'] || 'A1');
+                range.s = { r: 0, c: 0 };   // heading hamesha Row 1 me
+                table = window.XLSX.utils.sheet_to_json(ws, { header: 1, range, defval: '', raw: true, blankrows: true });
+            } catch (err) {
+                return alert('File padhi nahi ja saki. Sahi .xlsx ya .csv file chunein.');
+            }
+
+            const heads = (table[0] || []).map(h => String(h).replace(/^\uFEFF/, '').replace(/\*/g, '').trim().toLowerCase());
+            const col = key => heads.findIndex(h => HEADING_ALIASES[key].includes(h));
+            const nameCol = col('name'), phoneCol = col('phone'), sansthaCol = col('sanstha');
+            if (nameCol < 0 || phoneCol < 0) return alert('Pehli line (Row 1) me "Name" aur "Mobile" heading honi chahiye.');
+
+            const data = table.slice(1)
+                .map((cells, i) => ({ cells, rowNo: i + 2 }))
+                .filter(r => r.cells.some(v => String(v).trim() !== ''));
+            if (!data.length) return alert('File me koi data nahi hai.');
+            if (data.length > IMPORT_MAX_ROWS) return alert(`Ek baar me max ${IMPORT_MAX_ROWS} rows import ho sakti hain.`);
+
+            importRows = [];
+            importErrors = [];
+            const seen = new Set();
+            data.forEach(({ cells, rowNo }) => {
+                const name = String(cells[nameCol]).trim();
+                const phone = cleanPhone(cells[phoneCol]);
+                const sanstha = sansthaCol < 0 ? '' : String(cells[sansthaCol]).trim();
+                let reason = '';
+                if (!name) reason = 'Name khali hai';
+                else if (!/^\d{10}$/.test(phone)) reason = 'Mobile 10 digit ka nahi hai';
+                else if (seen.has(phone)) reason = 'Ye mobile file me dobara hai';
+                if (reason) {
+                    importErrors.push([name, String(cells[phoneCol]), sanstha, `Row ${rowNo}: ${reason}`]);
+                } else {
+                    seen.add(phone);
+                    importRows.push({ name, phone, sanstha });
+                }
+            });
+
+            const existing = new Set(contactsDb.map(c => String(c.phone)));
+            const dupCount = importRows.filter(r => existing.has(r.phone)).length;
+            closeAllModals();
+            document.getElementById('importSummary').textContent =
+                `Naye contacts: ${importRows.length - dupCount}\nPehle se maujood: ${dupCount}\nGalat rows: ${importErrors.length}`;
+            document.getElementById('importDupMode').value = 'skip';
+            document.getElementById('importDupWrapper').style.display = dupCount ? 'flex' : 'none';
+            document.getElementById('importErrorBtn').style.display = importErrors.length ? 'inline-flex' : 'none';
+            document.getElementById('modalImport').style.display = 'flex';
+        });
+
+        document.getElementById('importErrorBtn').addEventListener('click', () => {
+            writeContactSheet([[...CONTACT_HEADINGS, 'Galti'], ...importErrors], 'Contacts_Galat_Rows.xlsx');
+        });
+
+        document.getElementById('importConfirmBtn').addEventListener('click', () => {
+            const updateMode = document.getElementById('importDupMode').value === 'update';
+            const byPhone = new Map(contactsDb.map(c => [String(c.phone), c]));
+            const changes = {};
+            const restores = {};
+            let added = 0, updated = 0;
+
+            importRows.forEach(r => {
+                const old = byPhone.get(r.phone);
+                if (!old) {
+                    const id = push(ref(db, 'contacts')).key;
+                    changes[`contacts/${id}`] = r;
+                    restores[`contacts/${id}`] = null;
+                    added++;
+                } else if (updateMode) {
+                    const next = { ...stripId(old), name: r.name };
+                    if (r.sanstha) next.sanstha = r.sanstha;   // khali cell purani sanstha nahi mitata
+                    if (next.name === old.name && next.sanstha === old.sanstha) return;
+                    changes[`contacts/${old.id}`] = next;
+                    restores[`contacts/${old.id}`] = stripId(old);
+                    updated++;
+                }
+            });
+
+            closeAllModals();
+            if (!added && !updated) return alert('Import karne ke liye kuch naya nahi hai.');
+            update(ref(db), changes).catch(err => alert('Import save nahi hua: ' + err.message));
+            showUndoToast(`${added} naye, ${updated} update`, () => update(ref(db), restores));
+        });
 
         searchInput.oninput = (e) => renderCurrentTab(e.target.value);
     </script>
